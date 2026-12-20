@@ -1,0 +1,7 @@
+node_modules/
+uploads/
+files/
+demo-files/big-100MB.bin
+npm-debug.log*
+.DS_Store
+Thumbs.db

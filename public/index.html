@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>文件上传与下载演示 · 最小 Demo</title>
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>文件上传与下载演示</h1>
+        <p>分片上传 · 坏片重传 · 批量上传 · 断点续传 · Range 下载 · 高并发下载</p>
+      </div>
+      <div class="top-actions">
+        <label class="check" title="每片/每个文件上传时服务端延迟一点，方便录屏时点暂停">
+          <input type="checkbox" id="demoSlow" checked />
+          演示节流（上传延迟）
+        </label>
+        <span class="badge" id="serverState">服务端连接中…</span>
+        <span class="badge" id="serverConc">服务端下载并发 0/4</span>
+        <button class="btn ghost" id="btnMakeTest" type="button">生成 100MB 演示文件</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- A：大文件分片上传 -->
+      <section class="panel wide" id="panelA">
+        <div class="panel-head">
+          <h2><span class="tag">A</span> 大文件分片上传 · 坏片重传 · 合并校验</h2>
+          <span class="hint">File.slice 切 5MB 片，服务端先校验 chunkMd5 再落盘</span>
+        </div>
+
+        <div class="row">
+          <input type="file" id="bigFile" />
+          <label class="inline">分片大小
+            <select id="chunkSize">
+              <option value="1">1 MB</option>
+              <option value="2">2 MB</option>
+              <option value="5" selected>5 MB</option>
+              <option value="10">10 MB</option>
+            </select>
+          </label>
+          <span class="hint">建议选 100MB 文件（约 20 片）</span>
+        </div>
+
+        <div class="row">
+          <label class="check"><input type="checkbox" id="simBad" /> 模拟坏片</label>
+          <label class="inline">第 <input type="number" class="num" id="simIndex" value="7" min="0" max="999" /> 片 MD5 不匹配</label>
+          <span class="hint">服务端只拒绝这一次，重试会自动恢复正常</span>
+        </div>
+
+        <div class="row btns">
+          <button class="btn primary" id="btnBigStart" type="button">开始上传</button>
+          <button class="btn" id="btnBigPause" type="button">暂停</button>
+          <button class="btn" id="btnBigRetry" type="button">重试失败分片</button>
+          <button class="btn" id="btnBigMerge" type="button">合并并校验</button>
+          <button class="btn ghost" id="btnBigReset" type="button">重置</button>
+        </div>
+
+        <div class="fileinfo" id="bigInfo">未选择文件</div>
+
+        <div class="progress-block">
+          <div class="progress-label"><span>上传总进度</span><span id="bigTotalText">0 / 0</span></div>
+          <div class="bar"><div class="bar-fill" id="bigTotalBar"></div></div>
+          <div class="progress-label"><span>当前分片进度</span><span id="bigChunkText">等待开始</span></div>
+          <div class="bar small"><div class="bar-fill" id="bigChunkBar"></div></div>
+        </div>
+
+        <div class="received">
+          <div class="progress-label"><span>服务端已收分片</span><span id="bigReceivedText">0 片</span></div>
+          <div class="chips" id="bigReceivedList"></div>
+        </div>
+
+        <div class="chunk-grid" id="chunkGrid"></div>
+        <div class="result" id="mergeResult"></div>
+      </section>
+
+      <!-- B：小文件批量上传 -->
+      <section class="panel" id="panelB">
+        <div class="panel-head">
+          <h2><span class="tag">B</span> 小文件批量上传</h2>
+          <span class="hint">队列 + 并发上限，不用 Promise.all</span>
+        </div>
+
+        <div class="row">
+          <input type="file" id="smallFiles" multiple />
+        </div>
+        <div class="row">
+          <label class="inline">并发上限
+            <input type="number" class="num" id="batchConcurrency" value="3" min="1" max="6" /> 个
+          </label>
+          <label class="check"><input type="checkbox" id="simBatchFail" /> 让下一个文件失败</label>
+        </div>
+        <div class="row btns">
+          <button class="btn primary" id="btnBatchStart" type="button">开始批量上传</button>
+          <button class="btn ghost" id="btnBatchClear" type="button">清空队列</button>
+        </div>
+
+        <div class="fileinfo" id="batchSummary">队列为空</div>
+        <div class="queue" id="batchList"></div>
+      </section>
+
+      <!-- B：上传断点续传 -->
+      <section class="panel" id="panelResume">
+        <div class="panel-head">
+          <h2><span class="tag">B</span> 上传断点续传</h2>
+          <span class="hint">以服务端 precheck 清单为准</span>
+        </div>
+        <p class="hint block">
+          先在上方面板选好大文件并传一部分，暂停或真的刷新页面；刷新后重新选择同一个文件，
+          点“只传缺失分片”，前端会先调 <code>/api/precheck</code>，只补缺失的片。
+        </p>
+        <h3 class="mini-title">前端 localStorage 记录（不可信）</h3>
+        <div class="mini empty" id="lsRecord">暂无</div>
+        <h3 class="mini-title">服务端 precheck 结果（权威）</h3>
+        <div class="mini empty" id="precheckInfo">尚未预检</div>
+        <div class="chips" id="missingList"></div>
+        <div class="row btns">
+          <button class="btn" id="btnPrecheck" type="button">调用 /precheck</button>
+          <button class="btn primary" id="btnResumeUpload" type="button">只传缺失分片</button>
+          <button class="btn ghost" id="btnClearLS" type="button">清空 localStorage</button>
+        </div>
+      </section>
+
+      <!-- C：下载断点续传 -->
+      <section class="panel" id="panelDownload">
+        <div class="panel-head">
+          <h2><span class="tag">C</span> 下载断点续传 · Range / 206</h2>
+          <span class="hint">暂停后继续，请求头带 Range: bytes=offset-</span>
+        </div>
+        <div class="row">
+          <select id="dlFile"><option value="">加载中…</option></select>
+          <button class="btn ghost" id="btnFilesRefresh" type="button">刷新文件列表</button>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="dlSlow" checked /> 慢速演示（便于观察进度）</label>
+        </div>
+        <div class="row btns">
+          <button class="btn primary" id="btnDlStart" type="button">开始下载</button>
+          <button class="btn" id="btnDlPause" type="button">暂停</button>
+          <button class="btn ghost" id="btnDlReset" type="button">重置</button>
+        </div>
+        <div class="progress-block">
+          <div class="progress-label"><span>下载进度</span><span id="dlText">0 / 0</span></div>
+          <div class="bar"><div class="bar-fill" id="dlBar"></div></div>
+        </div>
+        <div class="fileinfo" id="dlOffset">当前 offset: 0 B</div>
+        <div class="result" id="dlResult"></div>
+      </section>
+
+      <!-- C：高并发下载 -->
+      <section class="panel wide" id="panelConcurrent">
+        <div class="panel-head">
+          <h2><span class="tag">C</span> 高并发 Range 下载 · 服务端并发限流</h2>
+          <span class="hint">按 Range 切 N 段，并发池同时下载，服务端上限 4，超过返回 429</span>
+        </div>
+        <div class="row">
+          <select id="cdFile"><option value="">加载中…</option></select>
+          <label class="inline">并发数（分段数）
+            <input type="number" class="num" id="cdConcurrency" value="4" min="1" max="12" />
+          </label>
+          <label class="check"><input type="checkbox" id="cdSlow" checked /> 慢速演示</label>
+          <button class="btn primary" id="btnCdStart" type="button">开始并发下载</button>
+          <button class="btn" id="btnCdStop" type="button">停止</button>
+        </div>
+        <div class="progress-block">
+          <div class="progress-label"><span>总进度</span><span id="cdTotalText">0 / 0</span></div>
+          <div class="bar"><div class="bar-fill" id="cdTotalBar"></div></div>
+        </div>
+        <div class="segments" id="cdSegments"></div>
+        <div class="result" id="cdResult"></div>
+      </section>
+
+      <!-- D：日志 -->
+      <section class="panel wide" id="panelLog">
+        <div class="panel-head">
+          <h2><span class="tag">D</span> 请求日志 · 服务端并发计数</h2>
+          <span class="hint">看 Range 请求头、206/400/429 响应码、服务端 active=x/4</span>
+        </div>
+        <div class="two-col logs">
+          <div>
+            <h3 class="mini-title">前端请求日志（<span id="clientLogCount">0</span> 条）</h3>
+            <div class="log" id="clientLog"></div>
+          </div>
+          <div>
+            <h3 class="mini-title">服务端日志（<span id="serverLogCount">0</span> 条）</h3>
+            <div class="log" id="serverLog"></div>
+          </div>
+        </div>
+        <div class="row btns">
+          <button class="btn ghost" id="btnClearLog" type="button">清空日志</button>
+          <span class="hint">服务端日志由前端每 1.2s 轮询 /api/logs，展示下载并发计数</span>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="/js/md5.js"></script>
+    <script src="/js/api.js"></script>
+    <script src="/js/progress.js"></script>
+    <script src="/js/upload-chunk.js"></script>
+    <script src="/js/batch-upload.js"></script>
+    <script src="/js/upload-resume.js"></script>
+    <script src="/js/download-range.js"></script>
+    <script src="/js/concurrent-download.js"></script>
+    <script src="/js/main.js"></script>
+  </body>
+</html>

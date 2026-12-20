@@ -1,0 +1,15 @@
+{
+  "name": "filetransfer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "文件上传与下载演示 Demo：分片上传 / 坏片重传 / 批量上传 / 断点续传 / Range 下载 / 高并发下载",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "make:demo": "node scripts/make-demo-files.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
